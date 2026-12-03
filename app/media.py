@@ -1,12 +1,7 @@
 """Voice, thumbnails, captions, stock-photo lookup and FFmpeg rendering."""
 from __future__ import annotations
-import asyncio
-import os
-import re
 import subprocess
-import textwrap
 from pathlib import Path
-from urllib.parse import urlparse
 
 import edge_tts
 import requests
