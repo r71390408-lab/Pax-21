@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: pax21-hindi-explainer-mcp
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: TTS_VOICE
+        value: hi-IN-SwaraNeural
+      - key: OUTPUT_DIR
+        value: /tmp/pax21_outputs
+      - key: PUBLIC_BASE_URL
+        value: https://pax21-hindi-explainer-mcp.onrender.com
