@@ -61,4 +61,4 @@ def test_invalid_video_format_fails_cleanly():
     async def run():
         with pytest.raises(ValueError, match="video_format"):
             await pipeline.create_package("test", "unsupported")
-    asyncio.run(run())
+    anyio.run(run)
