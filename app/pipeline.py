@@ -1,6 +1,5 @@
 """End-to-end package orchestration."""
 from __future__ import annotations
-import asyncio
 import json
 import re
 import uuid
@@ -17,7 +16,8 @@ def _slug(value: str) -> str:
     return re.sub(r"[^a-zA-Z0-9-]+", "-", value).strip("-").lower()[:45] or "explainer"
 
 
-def create_package(topic: str, video_format: str = "shorts") -> dict:
+async def create_package(topic: str, video_format: str = "shorts") -> dict:
+    """Create a video package without starting a nested event loop."""
     if video_format not in {"shorts", "long"}:
         raise ValueError("video_format must be 'shorts' or 'long'")
     job = OUTPUT_DIR / f"{_slug(topic)}-{uuid.uuid4().hex[:7]}"
@@ -46,11 +46,11 @@ def create_package(topic: str, video_format: str = "shorts") -> dict:
     (job / "stock_attribution.txt").write_text(
         "Stock images are only downloaded when PEXELS_API_KEY is configured. "
         "Check each image's source page and current license before publishing.\n"
-        + ("Downloaded image files: " + ", ".join(p.name for p in stock) if stock else "No stock images downloaded; branded motion cards are used."),
+        + ("Downloaded image files: " + ", ".join(p.name for p in stock) if stock else "No stock images downloaded; branded cards are used."),
         encoding="utf-8",
     )
     audio = job / "voiceover.mp3"
-    asyncio.run(make_voiceover(draft["script"], audio))
+    await make_voiceover(draft["script"], audio)
     duration = _duration(audio)
     write_srt(draft["script"], duration, job / "captions.srt")
     video = render_video(topic, draft, audio, job)
