@@ -5,7 +5,7 @@ services:
     plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeployTrigger: off
     envVars:
       - key: TTS_VOICE
         value: hi-IN-SwaraNeural
