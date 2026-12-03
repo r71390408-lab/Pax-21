@@ -13,9 +13,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip
-      - run: pip install -r requirements.txt
-      - run: python -m compileall -q app server.py
-      - name: Verify pinned MCP transport import and server startup imports
+      - run: pip install -r requirements.txt pytest anyio httpx
+      - run: python -m compileall -q app server.py tests
+      - name: Verify pinned MCP versions and app import
         run: |
-          python -c "from importlib.metadata import version; print('fastmcp', version('fastmcp')); print('mcp', version('mcp'))"
-          python -c "from importlib.metadata import version; assert version('fastmcp') == '2.14.7'; assert version('mcp') == '1.30.0'; import server; assert server.app is not None; print('Pax-21 MCP server import and HTTP app OK')"
+          python -c "from importlib.metadata import version; assert version('fastmcp') == '2.14.7'; assert version('mcp') == '1.30.0'; import server; assert server.app is not None; print('Pax-21 MCP app import OK')"
+      - name: Run health and mocked end-to-end package tests
+        run: pytest -q
