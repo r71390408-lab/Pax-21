@@ -18,4 +18,4 @@ jobs:
       - name: Verify pinned MCP transport import and server startup imports
         run: |
           python -c "from importlib.metadata import version; print('fastmcp', version('fastmcp')); print('mcp', version('mcp'))"
-          python -c "from mcp.server.transport_security import TransportSecuritySettings; from fastmcp import FastMCP; import server; print('Pax-21 MCP server import OK')"
+          python -c "from importlib.metadata import version; assert version('fastmcp') == '2.14.7'; assert version('mcp') == '1.30.0'; import server; assert server.app is not None; print('Pax-21 MCP server import and HTTP app OK')"
