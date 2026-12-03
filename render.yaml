@@ -11,5 +11,3 @@ services:
         value: hi-IN-SwaraNeural
       - key: OUTPUT_DIR
         value: /tmp/pax21_outputs
-      - key: PUBLIC_BASE_URL
-        value: https://pax21-hindi-explainer-mcp.onrender.com
