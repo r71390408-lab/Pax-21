@@ -5,26 +5,20 @@ import os
 from pathlib import Path
 
 from fastmcp import FastMCP
-from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import FileResponse, JSONResponse
 
 from app.config import APP_NAME, OUTPUT_DIR, PUBLIC_BASE_URL
 from app.pipeline import create_package
 from app.research import search_topic
 
-# MCP SDK 1.30 exposes TransportSecuritySettings from mcp.server.transport_security.
-# Include both the bare Render hostname (proxy Host header) and host:port pattern.
+# FastMCP 2.x configures HTTP Host/Origin protection on http_app(), not
+# in the FastMCP constructor and not via MCP SDK TransportSecuritySettings.
 allowed_hosts = ["localhost:*", "127.0.0.1:*"]
 render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
 if render_host:
     allowed_hosts.extend([render_host, f"{render_host}:*"])
 
-security = TransportSecuritySettings(
-    enable_dns_rebinding_protection=True,
-    allowed_hosts=allowed_hosts,
-    allowed_origins=["*"],
-)
-mcp = FastMCP(APP_NAME, transport_security=security)
+mcp = FastMCP(APP_NAME)
 
 
 @mcp.tool
@@ -78,8 +72,12 @@ async def download(request):
     return FileResponse(target, filename=filename, media_type="application/zip")
 
 
-# FastMCP serves Streamable HTTP at /mcp by default.
-app = mcp.http_app()
+# FastMCP 2.x accepts host/origin protection settings on http_app().
+app = mcp.http_app(
+    host_origin_protection=True,
+    allowed_hosts=allowed_hosts,
+    allowed_origins=["*"],
+)
 
 
 if __name__ == "__main__":
