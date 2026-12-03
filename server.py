@@ -1,6 +1,7 @@
-"""Pax-21 Streamable HTTP MCP server."""
+"""Pax-21 Streamable HTTP MCP server with non-blocking background jobs."""
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
 
@@ -8,7 +9,8 @@ from fastmcp import FastMCP
 from starlette.responses import FileResponse, JSONResponse
 
 from app.config import APP_NAME, OUTPUT_DIR, PUBLIC_BASE_URL
-from app.pipeline import create_package
+from app.job_queue import get_job_status, submit_job
+from app.media import system_media_health
 from app.research import search_topic
 
 mcp = FastMCP(APP_NAME)
@@ -28,27 +30,43 @@ async def research_topic(topic: str) -> dict:
 
 @mcp.tool
 async def create_explainer_package(topic: str, video_format: str = "shorts") -> dict:
-    """Create a Hindi explainer package: research leads, script draft, hooks, YouTube metadata, thumbnail, Edge-TTS voice, SRT captions, FFmpeg MP4 and ZIP. video_format is shorts or long. Human fact-check is required."""
-    return await create_package(topic, video_format)
+    """Queue a Hindi explainer video build and immediately return job_id. Poll check_job_status(job_id) for progress and download URL."""
+    return submit_job(topic, video_format)
 
 
 @mcp.tool
-def list_recent_packages() -> list[dict]:
+def check_job_status(job_id: str) -> dict:
+    """Get background video job status, progress, stage and completed ZIP download link."""
+    if not job_id or not job_id.strip():
+        raise ValueError("job_id cannot be empty")
+    return get_job_status(job_id.strip())
+
+
+@mcp.tool
+async def system_health() -> dict:
+    """Check FFmpeg, FFprobe, Edge-TTS import and available system RAM."""
+    return await asyncio.to_thread(system_media_health)
+
+
+@mcp.tool
+async def list_recent_packages() -> list[dict]:
     """List recent ZIP packages still stored on this server. Render free storage is ephemeral."""
-    files = sorted(
-        OUTPUT_DIR.glob("*.zip"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )[:20]
-    return [
-        {
-            "name": p.name,
-            "download_url": f"{PUBLIC_BASE_URL}/download/{p.name}"
-            if PUBLIC_BASE_URL
-            else None,
-        }
-        for p in files
-    ]
+    def _list() -> list[dict]:
+        files = sorted(
+            OUTPUT_DIR.glob("*.zip"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )[:20]
+        return [
+            {
+                "name": p.name,
+                "download_url": f"{PUBLIC_BASE_URL}/download/{p.name}"
+                if PUBLIC_BASE_URL
+                else None,
+            }
+            for p in files
+        ]
+    return await asyncio.to_thread(_list)
 
 
 @mcp.custom_route("/health", methods=["GET"])
