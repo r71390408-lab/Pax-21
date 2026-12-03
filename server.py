@@ -67,7 +67,8 @@ async def download(request):
     return FileResponse(target, filename=filename, media_type="application/zip")
 
 
-# FastMCP 2.x accepts host/origin protection settings on http_app().
+# Build the Streamable HTTP ASGI app using the FastMCP 2.14 API.
+# Avoid passing SDK-only transport_security or FastMCP 3.x-only HTTP kwargs.
 app = mcp.http_app()
 
 
