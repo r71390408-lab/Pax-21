@@ -19,4 +19,4 @@ jobs:
         run: |
           python -c "from importlib.metadata import version; assert version('fastmcp') == '2.14.7'; assert version('mcp') == '1.30.0'; import server; assert server.app is not None; print('Pax-21 MCP app import OK')"
       - name: Run health and mocked end-to-end package tests
-        run: pytest -q
+        run: python -m pytest -q
