@@ -17,7 +17,7 @@ mcp = FastMCP(APP_NAME)
 
 
 @mcp.tool
-def research_topic_tool(topic: str) -> dict:
+def research_topic(topic: str) -> dict:
     """Search for initial web sources about a Hindi explainer topic. Results are leads, not verified facts."""
     if not topic.strip():
         raise ValueError("topic cannot be empty")
