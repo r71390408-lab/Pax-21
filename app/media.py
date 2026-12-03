@@ -181,7 +181,7 @@ def render_video(topic: str, script_data: dict, audio: Path, output_dir: Path) -
 
 
 def system_media_health() -> dict:
-    """Fast local capability check; does not make network calls."""
+    """Report media binaries, Edge-TTS import and cgroup-aware available memory."""
     ffmpeg = shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
     try:
@@ -189,20 +189,51 @@ def system_media_health() -> dict:
         edge = bool(_edge_tts)
     except Exception:
         edge = False
-    free_mb = None
+
+    limit_bytes = used_bytes = None
+    # Render/Docker commonly exposes cgroup v2; fall back to v1, then host MemAvailable.
     try:
-        with open("/proc/meminfo", encoding="utf-8") as handle:
-            for line in handle:
-                if line.startswith("MemAvailable:"):
-                    free_mb = round(int(line.split()[1]) / 1024, 1)
-                    break
-    except (OSError, ValueError, IndexError):
-        pass
+        raw_limit = Path("/sys/fs/cgroup/memory.max").read_text().strip()
+        raw_used = Path("/sys/fs/cgroup/memory.current").read_text().strip()
+        if raw_limit != "max":
+            limit_bytes, used_bytes = int(raw_limit), int(raw_used)
+    except (OSError, ValueError):
+        try:
+            limit_bytes = int(Path("/sys/fs/cgroup/memory/memory.limit_in_bytes").read_text().strip())
+            used_bytes = int(Path("/sys/fs/cgroup/memory/memory.usage_in_bytes").read_text().strip())
+            if limit_bytes > 1 << 60:
+                limit_bytes = used_bytes = None
+        except (OSError, ValueError):
+            pass
+
+    if limit_bytes is not None and used_bytes is not None:
+        free_mb = round(max(limit_bytes - used_bytes, 0) / (1024 * 1024), 1)
+        limit_mb = round(limit_bytes / (1024 * 1024), 1)
+        used_mb = round(used_bytes / (1024 * 1024), 1)
+        memory_source = "container_cgroup"
+    else:
+        free_mb = limit_mb = used_mb = None
+        memory_source = "unavailable"
+        try:
+            with open("/proc/meminfo", encoding="utf-8") as handle:
+                for line in handle:
+                    if line.startswith("MemAvailable:"):
+                        free_mb = round(int(line.split()[1]) / 1024, 1)
+                        memory_source = "host_meminfo"
+                        break
+        except (OSError, ValueError, IndexError):
+            pass
+
     return {
         "ffmpeg": {"available": bool(ffmpeg), "path": ffmpeg},
         "ffprobe": {"available": bool(ffprobe), "path": ffprobe},
         "edge_tts": {"available": edge},
-        "free_memory_mb": free_mb,
-        "memory_status": "available" if free_mb is None else ("low" if free_mb < 100 else "ok"),
-        "note": "Edge-TTS needs outbound network access; this check confirms package import, not provider connectivity.",
+        "memory": {
+            "available_mb": free_mb,
+            "used_mb": used_mb,
+            "limit_mb": limit_mb,
+            "source": memory_source,
+            "status": "unknown" if free_mb is None else ("low" if free_mb < 100 else "ok"),
+        },
+        "note": "Edge-TTS status confirms package import only; outbound provider connectivity is tested when a job generates voiceover.",
     }
