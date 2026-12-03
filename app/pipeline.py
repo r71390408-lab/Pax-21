@@ -47,7 +47,7 @@ async def create_package(topic: str, video_format: str = "shorts") -> dict:
     await asyncio.to_thread(job.mkdir, parents=True, exist_ok=True)
 
     sources = await search_topic(topic, 8)
-    draft = build_script(topic, video_format, sources)
+    draft = await asyncio.to_thread(build_script, topic, video_format, sources)
 
     await asyncio.to_thread(_write_text, job / "script.txt", draft["script"])
     await asyncio.to_thread(
