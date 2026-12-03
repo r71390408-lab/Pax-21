@@ -11,26 +11,24 @@ from app.config import APP_NAME, OUTPUT_DIR, PUBLIC_BASE_URL
 from app.pipeline import create_package
 from app.research import search_topic
 
-# FastMCP 2.14.7 provides its own HTTP app configuration. Do not pass the
-# MCP SDK TransportSecuritySettings object to this FastMCP 2.x API.
 mcp = FastMCP(APP_NAME)
 
 
 @mcp.tool
-def research_topic(topic: str) -> dict:
+async def research_topic(topic: str) -> dict:
     """Search for initial web sources about a Hindi explainer topic. Results are leads, not verified facts."""
-    if not topic.strip():
+    if not topic or not topic.strip():
         raise ValueError("topic cannot be empty")
     return {
         "topic": topic,
-        "sources": search_topic(topic, 10),
+        "sources": await search_topic(topic, 10),
         "note": "Open original sources and verify claims before publishing.",
     }
 
 
 @mcp.tool
 async def create_explainer_package(topic: str, video_format: str = "shorts") -> dict:
-    """Create a Hindi explainer package: research leads, script draft, hooks, YouTube metadata, thumbnail, Edge-TTS voice, SRT captions and FFmpeg MP4. video_format is shorts or long. Human fact-check is required."""
+    """Create a Hindi explainer package: research leads, script draft, hooks, YouTube metadata, thumbnail, Edge-TTS voice, SRT captions, FFmpeg MP4 and ZIP. video_format is shorts or long. Human fact-check is required."""
     return await create_package(topic, video_format)
 
 
@@ -67,12 +65,10 @@ async def download(request):
     return FileResponse(target, filename=filename, media_type="application/zip")
 
 
-# Build the Streamable HTTP ASGI app using the FastMCP 2.14 API.
-# Avoid passing SDK-only transport_security or FastMCP 3.x-only HTTP kwargs.
 app = mcp.http_app()
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "10000")))
