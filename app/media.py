@@ -1,6 +1,9 @@
-"""Voice, thumbnails, captions, stock-photo lookup and FFmpeg rendering."""
+"""Low-memory voice, thumbnail, stock-photo and FFmpeg rendering helpers."""
 from __future__ import annotations
+
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import edge_tts
@@ -57,28 +60,27 @@ def create_thumbnail(topic: str, output: Path) -> None:
         draw.text((90, y), line, font=_font(76), fill="white", stroke_width=2, stroke_fill=(0, 0, 0))
         y += 105
     draw.text((92, 590), "FACTS  •  CONTEXT  •  EXPLAINED", font=_font(26), fill=(215, 225, 235))
-    img.save(output, quality=94)
+    img.save(output, quality=92, optimize=True)
 
 
 def fetch_pexels_images(query: str, output_dir: Path, limit: int = 5) -> list[Path]:
-    """Fetch optional Pexels stock photos when a user-supplied API key exists."""
+    """Optional Pexels download. Caller should run this blocking helper in a worker thread."""
     if not PEXELS_API_KEY:
         return []
     try:
         response = requests.get(
             "https://api.pexels.com/v1/search",
             headers={"Authorization": PEXELS_API_KEY},
-            params={"query": query, "per_page": limit, "orientation": "landscape"},
-            timeout=25,
+            params={"query": query, "per_page": min(limit, 5), "orientation": "landscape"},
+            timeout=(5, 15),
         )
         response.raise_for_status()
-        photos = response.json().get("photos", [])
         paths = []
-        for index, photo in enumerate(photos[:limit]):
+        for index, photo in enumerate(response.json().get("photos", [])[:limit]):
             src = photo.get("src", {}).get("large")
             if not src:
                 continue
-            image = requests.get(src, timeout=30)
+            image = requests.get(src, timeout=(5, 20))
             image.raise_for_status()
             path = output_dir / f"stock_{index+1}.jpg"
             path.write_bytes(image.content)
@@ -94,10 +96,10 @@ def _scene_card(topic: str, heading: str, body: str, output: Path, size: tuple[i
     d = ImageDraw.Draw(img)
     d.rectangle((0, 0, w, int(h * .025)), fill=(28, 180, 170))
     d.ellipse((int(w*.68), int(h*.05), int(w*1.1), int(h*.45)), fill=(16, 83, 104))
-    d.rounded_rectangle((int(w*.055), int(h*.12), int(w*.945), int(h*.88)), radius=28, outline=(75, 130, 150), width=3)
-    title_font = _font(max(30, int(w * .045)))
-    body_font = _font(max(22, int(w * .026)))
-    d.text((int(w*.09), int(h*.19)), "PAX-21  /  EXPLAINER", font=_font(max(18, int(w*.018))), fill=(100, 225, 210))
+    d.rounded_rectangle((int(w*.055), int(h*.12), int(w*.945), int(h*.88)), radius=24, outline=(75, 130, 150), width=3)
+    title_font = _font(max(25, int(w * .045)))
+    body_font = _font(max(19, int(w * .026)))
+    d.text((int(w*.09), int(h*.19)), "PAX-21  /  EXPLAINER", font=_font(max(16, int(w*.018))), fill=(100, 225, 210))
     y = int(h*.32)
     for line in _wrap(d, heading, title_font, int(w*.80))[:3]:
         d.text((int(w*.09), y), line, font=title_font, fill="white")
@@ -106,7 +108,7 @@ def _scene_card(topic: str, heading: str, body: str, output: Path, size: tuple[i
     for line in _wrap(d, body, body_font, int(w*.80))[:5]:
         d.text((int(w*.09), y), line, font=body_font, fill=(208, 220, 232))
         y += int(h*.052)
-    img.save(output)
+    img.save(output, optimize=True)
 
 
 def write_srt(script: str, duration: float, output: Path) -> None:
@@ -128,16 +130,16 @@ def _duration(audio: Path) -> float:
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration",
          "-of", "default=noprint_wrappers=1:nokey=1", str(audio)],
-        check=True, capture_output=True, text=True,
+        check=True, capture_output=True, text=True, timeout=30,
     )
     return max(float(result.stdout.strip()), 1.0)
 
 
 def render_video(topic: str, script_data: dict, audio: Path, output_dir: Path) -> Path:
-    if not shutil_which("ffmpeg"):
+    if not shutil.which("ffmpeg"):
         raise RuntimeError("FFmpeg missing. The Docker image should install it.")
     fmt = script_data["format"]
-    size = (1080, 1920) if fmt == "shorts" else (1920, 1080)
+    size = (720, 1280) if fmt == "shorts" else (1280, 720)
     headings = [
         ("THE BIG QUESTION", f"{topic} — असली सवाल क्या है?"),
         ("BACKGROUND", "संदर्भ और शुरुआत को समझिए।"),
@@ -145,31 +147,62 @@ def render_video(topic: str, script_data: dict, audio: Path, output_dir: Path) -
         ("WHY IT MATTERS", "इसके संभावित असर और सीमाएँ समझिए।"),
         ("WHAT NEXT?", "आगे किन पुष्ट जानकारियों पर नज़र रखें?"),
     ]
-    cards = []
-    for i, (heading, body) in enumerate(headings):
-        path = output_dir / f"scene_{i+1:02}.png"
-        _scene_card(topic, heading, body, path, size)
-        cards.append(path)
     duration = _duration(audio)
-    each = duration / len(cards)
-    concat = output_dir / "scenes.txt"
-    with concat.open("w", encoding="utf-8") as handle:
-        for card in cards:
-            handle.write(f"file '{card.as_posix()}'\n")
-            handle.write(f"duration {each:.3f}\n")
-        handle.write(f"file '{cards[-1].as_posix()}'\n")
-    vf = f"fps=24,scale={size[0]}:{size[1]},format=yuv420p"
-    subprocess.run(
-        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
-         "-i", str(audio), "-vf", vf, "-map", "0:v:0", "-map", "1:a:0",
-         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-         "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
-         str(output_dir / "final.mp4")],
-        check=True, capture_output=True, text=True,
-    )
-    return output_dir / "final.mp4"
+    each = duration / len(headings)
+    output = output_dir / "final.mp4"
+    # Temporary scene images/concat manifest are always removed, even on FFmpeg failure.
+    with tempfile.TemporaryDirectory(prefix="pax21-scenes-", dir=str(output_dir)) as temp:
+        temp_dir = Path(temp)
+        cards = []
+        for i, (heading, body) in enumerate(headings):
+            path = temp_dir / f"scene_{i+1:02}.jpg"
+            _scene_card(topic, heading, body, path, size)
+            cards.append(path)
+        concat = temp_dir / "scenes.txt"
+        with concat.open("w", encoding="utf-8") as handle:
+            for card in cards:
+                handle.write(f"file '{card.as_posix()}'\n")
+                handle.write(f"duration {each:.3f}\n")
+            handle.write(f"file '{cards[-1].as_posix()}'\n")
+        vf = f"scale={size[0]}:{size[1]},fps=24,format=yuv420p"
+        subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-threads", "1", "-f", "concat", "-safe", "0", "-i", str(concat),
+                "-i", str(audio), "-vf", vf, "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
+                "-crf", "27", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                "-b:a", "96k", "-ac", "1", "-shortest", "-movflags", "+faststart",
+                str(output),
+            ],
+            check=True, capture_output=True, text=True, timeout=900,
+        )
+    return output
 
 
-def shutil_which(command: str) -> str | None:
-    import shutil
-    return shutil.which(command)
+def system_media_health() -> dict:
+    """Fast local capability check; does not make network calls."""
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    try:
+        import edge_tts as _edge_tts
+        edge = bool(_edge_tts)
+    except Exception:
+        edge = False
+    free_mb = None
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("MemAvailable:"):
+                    free_mb = round(int(line.split()[1]) / 1024, 1)
+                    break
+    except (OSError, ValueError, IndexError):
+        pass
+    return {
+        "ffmpeg": {"available": bool(ffmpeg), "path": ffmpeg},
+        "ffprobe": {"available": bool(ffprobe), "path": ffprobe},
+        "edge_tts": {"available": edge},
+        "free_memory_mb": free_mb,
+        "memory_status": "available" if free_mb is None else ("low" if free_mb < 100 else "ok"),
+        "note": "Edge-TTS needs outbound network access; this check confirms package import, not provider connectivity.",
+    }
