@@ -4,7 +4,7 @@ Deployable starter framework for research-assisted Hindi YouTube explainers (Sho
 
 ## Runtime compatibility
 
-The server currently uses **FastMCP 2.x + MCP Python SDK 1.30.0**. The SDK dependency is pinned because MCP SDK 2.x changed server APIs. With FastMCP 2.x, Host/Origin protection is configured on `mcp.http_app(host_origin_protection=True, allowed_hosts=..., allowed_origins=...)`; it is not a FastMCP constructor argument.
+The server currently pins **FastMCP 2.14.7 + MCP Python SDK 1.30.0**. The SDK dependency is pinned because MCP SDK 2.x changed server APIs. The app uses FastMCP 2.14's `mcp.http_app()` API; it does not pass MCP SDK transport-security objects or FastMCP 3.x-only HTTP arguments.
 
 ## One-click Render Blueprint
 
