@@ -2,6 +2,10 @@
 
 Deployable starter framework for research-assisted Hindi YouTube explainers (Shorts and long-form).
 
+## Runtime compatibility
+
+The server currently uses **FastMCP 2.x + MCP Python SDK 1.30.0**. The SDK dependency is pinned because MCP SDK 2.x changed server class and transport APIs. The transport security class is imported from `mcp.server.transport_security`, not `fastmcp.server.transport_security`.
+
 ## One-click Render Blueprint
 
 Open this link while signed in to Render:
