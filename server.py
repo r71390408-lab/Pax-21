@@ -11,13 +11,8 @@ from app.config import APP_NAME, OUTPUT_DIR, PUBLIC_BASE_URL
 from app.pipeline import create_package
 from app.research import search_topic
 
-# FastMCP 2.x configures HTTP Host/Origin protection on http_app(), not
-# in the FastMCP constructor and not via MCP SDK TransportSecuritySettings.
-allowed_hosts = ["localhost:*", "127.0.0.1:*"]
-render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
-if render_host:
-    allowed_hosts.extend([render_host, f"{render_host}:*"])
-
+# FastMCP 2.14.7 provides its own HTTP app configuration. Do not pass the
+# MCP SDK TransportSecuritySettings object to this FastMCP 2.x API.
 mcp = FastMCP(APP_NAME)
 
 
@@ -73,11 +68,7 @@ async def download(request):
 
 
 # FastMCP 2.x accepts host/origin protection settings on http_app().
-app = mcp.http_app(
-    host_origin_protection=True,
-    allowed_hosts=allowed_hosts,
-    allowed_origins=["*"],
-)
+app = mcp.http_app()
 
 
 if __name__ == "__main__":
