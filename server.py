@@ -1,19 +1,24 @@
 """Pax-21 Streamable HTTP MCP server."""
 from __future__ import annotations
+
+import os
 from pathlib import Path
 
 from fastmcp import FastMCP
-from fastmcp.server.transport_security import TransportSecuritySettings
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import FileResponse, JSONResponse
 
 from app.config import APP_NAME, OUTPUT_DIR, PUBLIC_BASE_URL
 from app.pipeline import create_package
 from app.research import search_topic
 
+# MCP SDK 1.30 exposes TransportSecuritySettings from mcp.server.transport_security.
+# Include both the bare Render hostname (proxy Host header) and host:port pattern.
 allowed_hosts = ["localhost:*", "127.0.0.1:*"]
-render_host = __import__("os").getenv("RENDER_EXTERNAL_HOSTNAME")
+render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
 if render_host:
-    allowed_hosts.append(render_host)
+    allowed_hosts.extend([render_host, f"{render_host}:*"])
+
 security = TransportSecuritySettings(
     enable_dns_rebinding_protection=True,
     allowed_hosts=allowed_hosts,
@@ -27,8 +32,11 @@ def research_topic(topic: str) -> dict:
     """Search for initial web sources about a Hindi explainer topic. Results are leads, not verified facts."""
     if not topic.strip():
         raise ValueError("topic cannot be empty")
-    return {"topic": topic, "sources": search_topic(topic, 10),
-            "note": "Open original sources and verify claims before publishing."}
+    return {
+        "topic": topic,
+        "sources": search_topic(topic, 10),
+        "note": "Open original sources and verify claims before publishing.",
+    }
 
 
 @mcp.tool
@@ -40,10 +48,20 @@ def create_explainer_package(topic: str, video_format: str = "shorts") -> dict:
 @mcp.tool
 def list_recent_packages() -> list[dict]:
     """List recent ZIP packages still stored on this server. Render free storage is ephemeral."""
-    files = sorted(OUTPUT_DIR.glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)[:20]
-    return [{"name": p.name,
-             "download_url": f"{PUBLIC_BASE_URL}/download/{p.name}" if PUBLIC_BASE_URL else None}
-            for p in files]
+    files = sorted(
+        OUTPUT_DIR.glob("*.zip"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )[:20]
+    return [
+        {
+            "name": p.name,
+            "download_url": f"{PUBLIC_BASE_URL}/download/{p.name}"
+            if PUBLIC_BASE_URL
+            else None,
+        }
+        for p in files
+    ]
 
 
 @mcp.custom_route("/health", methods=["GET"])
@@ -60,11 +78,11 @@ async def download(request):
     return FileResponse(target, filename=filename, media_type="application/zip")
 
 
-# FastMCP exposes the Streamable HTTP endpoint at /mcp by default.
+# FastMCP serves Streamable HTTP at /mcp by default.
 app = mcp.http_app()
 
 
 if __name__ == "__main__":
-    import os
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
