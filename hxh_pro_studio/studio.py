@@ -136,7 +136,7 @@ def assemble_video(manifest_path, voice_file, captions, name, aspect, music_file
     if music_file:
         music=Path(music_file).resolve()
         if music.is_file(): inputs += ["-stream_loop","-1","-i",str(music)]
-    filters=f"[0:v]subtitles='{subpath}'"
+    filters=f"[0:v]subtitles='{subpath}'[vout]"
     if len(inputs)>4: filters += ";[2:a]volume=0.12[music];[1:a][music]amix=inputs=2:duration=first:dropout_transition=2[aout]"
     else: filters += ";[1:a]anull[aout]"
     _run(["ffmpeg","-y",*inputs,"-filter_complex",filters,"-map","[vout]","-map","[aout]",
