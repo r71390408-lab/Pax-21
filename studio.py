@@ -142,11 +142,16 @@ def assemble_video(manifest_path, voice_file, captions, name, aspect, music_file
     _run(["ffmpeg","-y",*inputs,"-filter_complex",filters,"-map","[vout]","-map","[aout]",
           "-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p",
           "-c:a","aac","-b:a","192k","-shortest","-movflags","+faststart",str(final)])
-    project={"project":"HXH Pro Studio edit bundle","mp4":str(final),"clips":[str(p) for p in clips],
+    # Create a real PNG poster frame from the first moving clip for mobile sharing.
+    thumbnail=outdir/f"{_safe(name)}_thumbnail.png"
+    _run(["ffmpeg","-y","-ss","1.0","-i",str(clips[0]),"-frames:v","1",
+          "-vf",f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}",
+          "-compression_level","6",str(thumbnail)])
+    project={"project":"HXH Pro Studio edit bundle","mp4":str(final),"thumbnail":str(thumbnail),"clips":[str(p) for p in clips],
              "voice":str(voice),"captions":captions,"clip_duration_seconds":3.5,
              "resolution":f"{w}x{h}","timeline_note":"Editable interchange manifest; import media into CapCut manually. Native CapCut draft serialization is proprietary/version-dependent and is not generated."}
     project_path=outdir/"editable_timeline.json"
     project_path.write_text(json.dumps(project,ensure_ascii=False,indent=2),encoding="utf-8")
-    return {"mp4":str(final),"timeline_manifest":str(project_path),"resolution":f"{w}x{h}",
+    return {"mp4":str(final),"thumbnail":str(thumbnail),"timeline_manifest":str(project_path),"resolution":f"{w}x{h}",
             "clips_used":len(clips),"captions_burned_in":True,
             "download_path":str(final),"note":"1080p output. Visual quality depends on source footage, narration, captions and licensed music supplied."}
