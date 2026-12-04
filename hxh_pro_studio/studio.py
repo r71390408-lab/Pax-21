@@ -136,10 +136,10 @@ def assemble_video(manifest_path, voice_file, captions, name, aspect, music_file
     if music_file:
         music=Path(music_file).resolve()
         if music.is_file(): inputs += ["-stream_loop","-1","-i",str(music)]
-    filters=f"subtitles='{subpath}'"
+    filters=f"[0:v]subtitles='{subpath}'"
     if len(inputs)>4: filters += ";[2:a]volume=0.12[music];[1:a][music]amix=inputs=2:duration=first:dropout_transition=2[aout]"
     else: filters += ";[1:a]anull[aout]"
-    _run(["ffmpeg","-y",*inputs,"-filter_complex",filters,"-map","0:v:0","-map","[aout]",
+    _run(["ffmpeg","-y",*inputs,"-filter_complex",filters,"-map","[vout]","-map","[aout]",
           "-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p",
           "-c:a","aac","-b:a","192k","-shortest","-movflags","+faststart",str(final)])
     project={"project":"HXH Pro Studio edit bundle","mp4":str(final),"clips":[str(p) for p in clips],
