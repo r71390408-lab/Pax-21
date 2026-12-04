@@ -1,11 +1,7 @@
-# FastMCP 2.x is paired with MCP Python SDK 1.x in this codebase.
-# MCP SDK 2.x renamed/restructured server APIs; do not float across majors.
 fastmcp==2.14.7
-mcp==1.30.0
 uvicorn[standard]>=0.30,<1
-ddgs>=9,<10
-edge-tts>=7,<8
-Pillow>=10,<13
-python-dotenv>=1,<2
-requests>=2.31,<3
 httpx>=0.27,<1
+python-dotenv>=1,<2
+yt-dlp>=2025.1.15
+edge-tts>=7,<8
+requests>=2.31,<3
