@@ -155,3 +155,106 @@ def assemble_video(manifest_path, voice_file, captions, name, aspect, music_file
     return {"mp4":str(final),"thumbnail":str(thumbnail),"timeline_manifest":str(project_path),"resolution":f"{w}x{h}",
             "clips_used":len(clips),"captions_burned_in":True,
             "download_path":str(final),"note":"1080p output. Visual quality depends on source footage, narration, captions and licensed music supplied."}
+
+def deepseek_scene_keywords(topic, scenes):
+    """Ask DeepSeek/OpenRouter for search phrases for every scene."""
+    key=os.getenv("OPENROUTER_API_KEY") or os.getenv("DEEPSEEK_API_KEY")
+    if not key: raise RuntimeError("Set OPENROUTER_API_KEY or DEEPSEEK_API_KEY in Render Environment.")
+    openrouter=bool(os.getenv("OPENROUTER_API_KEY"))
+    endpoint="https://openrouter.ai/api/v1/chat/completions" if openrouter else "https://api.deepseek.com/chat/completions"
+    model=os.getenv("DEEPSEEK_MODEL","deepseek/deepseek-chat" if openrouter else "deepseek-chat")
+    prompt=("Return only JSON {\"keywords\":[[\"phrase 1\",\"phrase 2\"],...]}. "
+      "For each scene create two concise English stock-footage search phrases describing visible action, setting and camera angle. Avoid copyrighted character names. "
+      +json.dumps({"topic":topic,"scenes":scenes},ensure_ascii=False))
+    r=requests.post(endpoint,headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},
+      json={"model":model,"messages":[{"role":"user","content":prompt}],"temperature":0.2},timeout=60)
+    r.raise_for_status()
+    body=r.json()["choices"][0]["message"]["content"]
+    match=re.search(r"\{.*\}",body,re.S)
+    if not match: raise ValueError("DeepSeek response was not JSON.")
+    data=json.loads(match.group(0)); groups=data.get("keywords",[])
+    if len(groups)!=len(scenes): raise ValueError("DeepSeek returned an invalid scene count.")
+    return {"provider":"OpenRouter/DeepSeek" if openrouter else "DeepSeek API","model":model,"keywords":groups}
+
+def hunt_clips_deepseek(topic,scenes,max_per_scene,ytdlp_url,base):
+    plan=deepseek_scene_keywords(topic,scenes)
+    root=base/"deepseek_clips"/uuid.uuid4().hex[:10]; root.mkdir(parents=True,exist_ok=True)
+    merged={"topic":topic,"keyword_plan":plan,"scenes":[]}
+    for i,scene in enumerate(scenes):
+        phrases=plan["keywords"][i]
+        first=hunt_clips(topic,[str(phrases[0])],max_per_scene,ytdlp_url if i==0 else "",root)
+        data=json.loads(Path(first["manifest"]).read_text(encoding="utf-8"))
+        clips=data.get("scenes",[{}])[0].get("clips",[])
+        if len(clips)<max_per_scene and len(phrases)>1:
+            second=hunt_clips(topic,[str(phrases[1])],max_per_scene-len(clips),"",root)
+            data2=json.loads(Path(second["manifest"]).read_text(encoding="utf-8"))
+            clips+=data2.get("scenes",[{}])[0].get("clips",[])
+        merged["scenes"].append({"scene":scene,"search_keywords":phrases,"clips":clips})
+    manifest=root/"deepseek_manifest.json"
+    manifest.write_text(json.dumps(merged,ensure_ascii=False,indent=2),encoding="utf-8")
+    return {"manifest":str(manifest),"provider":plan["provider"],"model":plan["model"],"scenes":merged["scenes"]}
+
+def ai_edit_video(clips,voiceover_file,music_file,subtitles,output_name,aspect,base):
+    """Render timeline clip layers with trim, speed, zoom, fade, subtitles and mixed audio."""
+    if not clips: raise ValueError("Provide at least one clip.")
+    base=Path(base).resolve(); out=base/"ai_edits"/uuid.uuid4().hex[:10]; out.mkdir(parents=True,exist_ok=True)
+    vertical=aspect=="vertical"; w,h=(1080,1920) if vertical else (1920,1080)
+    segments=[]; durations=[]; edit_layers=[]
+    for i,item in enumerate(clips):
+        src=Path(item["path"]).resolve()
+        if base not in src.parents or not src.is_file(): raise ValueError("Every clip must be an existing file inside STUDIO_OUTPUT_DIR.")
+        start=max(0,float(item.get("start",0))); end=float(item.get("end",0))
+        if end<=start: raise ValueError("Each clip requires end greater than start.")
+        speed=max(.25,min(4,float(item.get("speed",1))))
+        dur=(end-start)/speed; zoom=max(1,min(1.35,float(item.get("zoom",1.05))))
+        fade=min(.4,dur/4); seg=out/f"layer_{i:03}.mp4"
+        vf=(f"setpts=(PTS-STARTPTS)/{speed},scale={w}:{h}:force_original_aspect_ratio=increase,"
+          f"crop={w}:{h},zoompan=z='min(zoom+0.0005,{zoom})':d=1:"
+          f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=30,"
+          f"fade=t=in:st=0:d={fade},fade=t=out:st={max(0,dur-fade)}:d={fade},format=yuv420p")
+        _run(["ffmpeg","-y","-ss",str(start),"-i",str(src),"-t",str(end-start),"-an","-vf",vf,
+          "-r","30","-c:v","libx264","-preset","veryfast","-crf","20",str(seg)])
+        segments.append(seg); durations.append(dur)
+        edit_layers.append({"path":str(src),"start":start,"end":end,"speed":speed,"zoom":zoom,
+          "transition":item.get("transition","fade"),"duration":dur})
+    listing=out/"concat.txt"; listing.write_text("".join("file '"+p.as_posix()+"'\n" for p in segments))
+    joined=out/"picture.mp4"; _run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(listing),"-c","copy",str(joined)])
+    total=sum(durations); ass=out/"captions.ass"
+    lines=["[Script Info]","ScriptType: v4.00+","PlayResX: 1920","PlayResY: 1080","[V4+ Styles]",
+      "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+      "Style: Hero,Noto Sans Devanagari,58,&H00FFFFFF,&H0000FFFF,&H00101010,&H99000000,1,0,1,4,2,2,80,80,95,1",
+      "[Events]","Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+    def clock(t): return f"{int(t//3600)}:{int(t%3600//60):02}:{int(t%60):02}.{int((t%1)*100):02}"
+    for sub in subtitles or []:
+        a=max(0,float(sub.get("start",0))); b=min(total,float(sub.get("end",total)))
+        if b>a: lines.append(f"Dialogue: 0,{clock(a)},{clock(b)},Hero,,0,0,0,,{_ass_escape(str(sub.get('text','')))}")
+    ass.write_text("\n".join(lines),encoding="utf-8")
+    final=out/(_safe(output_name)+".mp4"); png=out/(_safe(output_name)+".png")
+    inputs=["-i",str(joined)]; has_voice=bool(voiceover_file); has_music=bool(music_file)
+    if has_voice:
+        voice=Path(voiceover_file).resolve()
+        if base not in voice.parents or not voice.is_file(): raise ValueError("Voiceover must be inside STUDIO_OUTPUT_DIR.")
+        inputs+=["-i",str(voice)]
+    if has_music:
+        music=Path(music_file).resolve()
+        if base not in music.parents or not music.is_file(): raise ValueError("Music must be inside STUDIO_OUTPUT_DIR.")
+        inputs+=["-stream_loop","-1","-i",str(music)]
+    sub=str(ass).replace("\\","/").replace(":","\\:")
+    graph=f"[0:v]subtitles='{sub}'[v]"
+    if has_voice and has_music:
+        graph+=";[1:a]volume=1[voice];[2:a]volume=0.16[music];[voice][music]amix=inputs=2:duration=first[a]"
+    elif has_voice: graph+=";[1:a]anull[a]"
+    elif has_music: graph+=";[1:a]volume=0.16[a]"
+    cmd=["ffmpeg","-y",*inputs,"-filter_complex",graph,"-map","[v]"]
+    if has_voice or has_music: cmd+=["-map","[a]"]
+    else: cmd+=["-an"]
+    cmd+=["-t",str(total),"-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p"]
+    if has_voice or has_music: cmd+=["-c:a","aac","-b:a","192k"]
+    cmd+=["-movflags","+faststart",str(final)]; _run(cmd)
+    _run(["ffmpeg","-y","-ss","1","-i",str(final),"-frames:v","1","-vf",f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}",str(png)])
+    timeline={"video_layers":edit_layers,"voiceover":voiceover_file or None,"music":music_file or None,
+      "subtitles":subtitles or [],"output":str(final),"thumbnail":str(png),"duration":total}
+    timeline_path=out/"timeline.json"; timeline_path.write_text(json.dumps(timeline,ensure_ascii=False,indent=2))
+    return {"mp4":str(final),"thumbnail_png":str(png),"timeline_json":str(timeline_path),
+      "duration_seconds":round(total,2),"clips_used":len(segments),"tracks":{"video":len(segments),
+      "voiceover":has_voice,"music":has_music,"subtitles":len(subtitles or [])}}

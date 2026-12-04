@@ -1,33 +1,29 @@
-# HXH Pro YouTube Studio MCP
+# Pax-21 AI Video Studio MCP
 
-A separate, moving-video-first MCP service for Pax-21. This does not delete or overwrite the old server. It exposes exactly three main tools: `hunt_video_clips`, `create_hero_voice`, and `assemble_pro_video`.
+The existing Render service remains the deployment target. Remote MCP endpoint: \`/mcp\`.
 
-## Render deployment
+## MCP tools
+- \`deepseek_clip_hunter(topic, scenes, max_per_scene=2, allow_ytdlp_url="")\`: DeepSeek via OpenRouter or DeepSeek API plans two visual search phrases per scene; Pexels/Pixabay then fetch stock clips. Set \`OPENROUTER_API_KEY\` or \`DEEPSEEK_API_KEY\`, plus stock-provider API keys.
+- \`generate_voiceover(text, voice_style="energetic", provider="auto", voice_id="")\`: ElevenLabs when configured, otherwise free Edge-TTS Hindi voice. Configure \`ELEVENLABS_API_KEY\` and \`ELEVENLABS_VOICE_ID\` for ElevenLabs.
+- \`ai_video_editor(clips, voiceover_file="", music_file="", subtitles=[], output_name="ai_video_edit", aspect="landscape")\`: each clip object has \`path\`, \`start\`, \`end\`, optional \`speed\`, \`zoom\`, \`transition\`. Subtitle objects have \`start\`, \`end\`, \`text\`. Produces separate MP4, PNG poster, and timeline JSON. Voiceover and music are separate audio tracks mixed at export.
 
-Create a **new Web Service** from `https://github.com/r71390408-lab/Pax-21`, select branch `hxh-pro-studio`, set **Root Directory** to `hxh_pro_studio`, runtime Docker, and deploy. Health endpoint: `/health`; MCP endpoint: `/mcp`. Do not point the existing service at this folder until you intentionally want to replace it.
+Example clip object:
+\`\`\`json
+{"path":"/var/data/hxh/clips/scene_1.mp4","start":1,"end":8,"speed":1.15,"zoom":1.08,"transition":"fade"}
+\`\`\`
 
-For real 1080p rendering choose a paid instance with sufficient RAM/CPU (recommend at least 4 GB RAM) and attach a persistent disk mounted at `/var/data`; set `STUDIO_OUTPUT_DIR=/var/data/hxh`. Render Free/512 MB is not a reliable video-rendering host and its filesystem is ephemeral. The app's default `/tmp` output is temporary.
+## Render environment
+Set in the EXISTING Render service:
+- \`RENDER_EXTERNAL_URL\` = existing service base URL (e.g. \`https://pax-21.onrender.com\`)
+- \`STUDIO_OUTPUT_DIR\` = persistent disk path, recommended \`/var/data/hxh\`
+- \`OPENROUTER_API_KEY\` or \`DEEPSEEK_API_KEY\`
+- \`PEXELS_API_KEY\`, \`PIXABAY_API_KEY\`
+- Optional \`ELEVENLABS_API_KEY\`, \`ELEVENLABS_VOICE_ID\`
 
-## Environment secrets
+Add a persistent disk mounted at \`/var/data\`; Render ephemeral files disappear on restart. Video rendering is resource intensive. Never commit API keys.
 
-Set `PEXELS_API_KEY` and/or `PIXABAY_API_KEY` for stock video search. Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` for premium Hindi voice. Without ElevenLabs, `provider="auto"` uses Edge-TTS as a free fallback; it is not guaranteed to sound human-level. Never commit API keys. Obtain API keys from provider dashboards and follow their current licensing terms.
+## Safety, licensing and Android
+Pexels/Pixabay provider licenses and attribution terms must be followed. yt-dlp accepts only an explicit URL for content the user owns or is authorized to download; no arbitrary YouTube search/downloading. Use licensed music supplied by the user. MP4/PNG/MP3 download routes send attachment headers. Android typically saves browser downloads to Downloads; Gallery indexing is controlled by Android.
 
-## Tool workflow
-
-1. `hunt_video_clips(topic, scenes, max_per_scene=2)` returns a `clips_manifest.json` path. Provide scene descriptions such as `aerial view of busy Indian city at dusk`, not character/movie names. Pexels/Pixabay availability depends on their API keys and stock catalog. `yt-dlp` is only used for a user-provided URL where you own the content or have permission; no arbitrary YouTube search/downloading is offered.
-2. `create_hero_voice(text, voice_style="energetic", provider="auto")` returns an MP3 path. ElevenLabs uses a voice you own or are authorized to use.
-3. `assemble_pro_video(clips_manifest, voice_file, captions, aspect="landscape", music_file="")` creates a 1080p MP4 with 3.5-second moving clips, zoom treatment and burned-in ASS captions. For Shorts use `aspect="vertical"`.
-
-The editable timeline JSON plus original media is an interchange bundle. It is **not** a native CapCut Draft: CapCut's project serialization is proprietary/version-dependent and is not safely generated here. Import the downloaded MP4/media manually into CapCut for further edits.
-
-## Important quality notes
-
-- This pipeline does not use still photos as substitute scenes; if no footage is found, it errors instead of silently producing a slideshow.
-- Each scene needs suitable source clips. API search results may be irrelevant; review before publishing.
-- Music/SFX must be separately licensed. This version accepts a user-supplied licensed music file; stock audio search is not included.
-- FFmpeg, external APIs, and Render resource limits affect render success. A successful container build does not prove a full production render; test with a short sample first.
-- Do not imitate any named creator's distinctive style. The tool supports general high-retention editing: concise hooks, frequent visual changes, readable captions, and clear narrative pacing.
-
-## MCP client URL
-
-`https://YOUR-RENDER-HOST/mcp` (Streamable HTTP). Configure each MCP client using its own supported remote-server UI/config; one JSON config is not universal across ChatGPT, Gemini and Claude.
+## Compatibility
+Legacy MCP tools \`hunt_video_clips\`, \`create_hero_voice\`, \`assemble_pro_video\` remain available. A GitHub commit does not by itself prove Render deployed or that a real render succeeded. ChatGPT/Gemini must each be configured and authorize the remote MCP server using their supported MCP client flow.
