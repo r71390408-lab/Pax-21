@@ -6,7 +6,9 @@ from urllib.parse import quote
 from fastmcp import FastMCP
 from starlette.responses import FileResponse,JSONResponse
 from studio import hunt_clips,create_voice,assemble_video,hunt_clips_deepseek,ai_edit_video
+from browser_agent import register_browser_tools
 mcp=FastMCP("Pax-21 AI Video Studio")
+register_browser_tools(mcp)
 BASE=Path(os.getenv("STUDIO_OUTPUT_DIR","/tmp/hxh_studio")).resolve()
 BASE.mkdir(parents=True,exist_ok=True)
 PUBLIC=os.getenv("RENDER_EXTERNAL_URL","").rstrip("/")
