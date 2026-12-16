@@ -73,7 +73,7 @@ async def health(_request):
     import shutil
     return JSONResponse({"status":"ok","service":"pax21-ai-video-studio","ffmpeg":bool(shutil.which("ffmpeg")),
       "deepseek_configured":bool(os.getenv("OPENROUTER_API_KEY") or os.getenv("DEEPSEEK_API_KEY")),
-      "pexels_configured":bool(os.getenv("PEXELS_API_KEY")),"pixabay_configured":bool(os.getenv("PIXABAY_API_KEY"))})
+      "pexels_configured":bool(os.getenv("PEXELS_API_KEY")),"pixabay_configured":bool(os.getenv("PIXABAY_API_KEY")),\n      "agent_browser_enabled":os.getenv("AGENT_BROWSER_ENABLED","false").lower() in {"1","true","yes"},\n      "agent_browser_installed":bool(shutil.which(os.getenv("AGENT_BROWSER_BIN","agent-browser")))})
 @mcp.custom_route("/download/{filename:path}",methods=["GET"])
 async def download(request):
     p=(BASE/request.path_params["filename"]).resolve()
